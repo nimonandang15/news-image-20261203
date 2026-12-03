@@ -1,212 +1,220 @@
 #!/usr/bin/env python3
-"""Draw the 3 December 2026 world-news poster, 1024x1024 PNG.
+"""One broadsheet page for Thursday 3 December 2026.
 
-A broadsheet front page rendered with PIL and the DejaVu faces only.
-No network and no fetched pictures: every panel, scene and letter is
-drawn by this script, so two runs write byte-identical output.
+Every panel is drawn here with PIL and DejaVu faces — no network,
+no fetched pictures — so running it twice writes the same PNG.
 
-Stories checked against reporting dated Thursday 3 December 2026
-(BBC, Reuters, AP, Washington Post, UN, wire roundups of the day):
-- LEAD (Beijing): Kim Jong Un arrives in Beijing by armoured train
-  for his first state visit to China, to meet Xi Jinping.
-- LEAD (Lebanon): UN investigators conclude Israel committed war
-  crimes in Lebanon, including murder and forcible transfer.
-- LEAD (Myanmar): a bus carrying students and staff veers off a
-  mountain road into a ravine; at least 24 dead.
-- Plus five number tiles, a 12-story grid and a sources footer, all
-  from the same day's reporting.
+The day's stories, checked against reporting dated 3 December 2026
+(BBC, Reuters, AP, Washington Post, UN, wire roundups):
+- Kim Jong Un reaches Beijing by armoured train, his first state
+  visit to China, for talks with Xi Jinping.
+- UN investigators conclude Israel committed war crimes in Lebanon,
+  including murder and forcible transfer.
+- A bus carrying students and staff leaves a mountain road in
+  Myanmar and falls into a ravine; at least 24 people are dead.
+- Five number tiles, a twelve-story grid and a sources footer carry
+  the rest of the day.
 """
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image as _Image
+from PIL import ImageDraw as _Draw
+from PIL import ImageFont as _Font
 
-W = H = 1024
-MARGIN = 26
-CW = W - 2 * MARGIN
+PAGE = 1024
+EDGE = 26
+SPAN = PAGE - 2 * EDGE
 
-PAPER = (246, 241, 229)
-INK = (26, 24, 21)
-SOFT = (102, 94, 84)
-NAVY = (24, 38, 68)
-RED = (182, 22, 44)
-TEAL = (12, 96, 96)
-OCHRE = (168, 102, 8)
-SKY = (34, 104, 162)
-CARD = (255, 255, 255)
-HAIR = (204, 196, 180)
-GOLD = (206, 156, 30)
-SMOKE = (148, 140, 128)
-GREEN = (32, 108, 58)
-DUSK = (224, 210, 190)
-STONE = (146, 120, 88)
+C = {
+    "paper": (246, 241, 229),
+    "ink": (26, 24, 21),
+    "soft": (102, 94, 84),
+    "navy": (24, 38, 68),
+    "red": (182, 22, 44),
+    "teal": (12, 96, 96),
+    "ochre": (168, 102, 8),
+    "sky": (34, 104, 162),
+    "card": (255, 255, 255),
+    "hair": (204, 196, 180),
+    "gold": (206, 156, 30),
+    "smoke": (148, 140, 128),
+    "green": (32, 108, 58),
+    "dusk": (224, 210, 190),
+    "stone": (146, 120, 88),
+}  # end of palette
 
-FONT_DIR = "/usr/share/fonts/truetype/dejavu/"
-
-
-def load_font(name, size):
-    return ImageFont.truetype(FONT_DIR + name, size)
-
-
-F_TITLE = load_font("DejaVuSerif-Bold.ttf", 62)
-F_DATE = load_font("DejaVuSans.ttf", 21)
-F_KICKER = load_font("DejaVuSans-Bold.ttf", 17)
-F_HEAD = load_font("DejaVuSans-Bold.ttf", 25)
-F_BODY = load_font("DejaVuSans.ttf", 18)
-F_TILE_NUM = load_font("DejaVuSans-Bold.ttf", 33)
-F_TILE_LBL = load_font("DejaVuSans.ttf", 15)
-F_GRID_HEAD = load_font("DejaVuSans-Bold.ttf", 19)
-F_GRID_BODY = load_font("DejaVuSans.ttf", 15)
-F_FOOT = load_font("DejaVuSans.ttf", 15)
+_DEJAVU = "/usr/share/fonts/truetype/dejavu/"
 
 
-def wrap(draw, text, font, max_w):
-    """Greedy word wrap to pixel width; returns list of lines."""
-    lines = []
-    for para in text.split("\n"):
-        words = para.split()
-        cur = ""
-        for word in words:
-            trial = (cur + " " + word).strip()
-            if draw.textlength(trial, font=font) <= max_w:
-                cur = trial
-            else:
-                if cur:
-                    lines.append(cur)
-                cur = word
-        if cur:
-            lines.append(cur)
-    return lines
+def _face(name, size):
+    return _Font.truetype(_DEJAVU + name, size)
 
 
-def draw_panel(draw, x, y, w, h, accent):
-    draw.rounded_rectangle([x, y, x + w, y + h], radius=8,
-                           fill=CARD, outline=HAIR, width=1)
-    draw.rectangle([x, y, x + w, y + 5], fill=accent)
+F = {
+    "title": _face("DejaVuSerif-Bold.ttf", 62),
+    "date": _face("DejaVuSans.ttf", 21),
+    "kicker": _face("DejaVuSans-Bold.ttf", 17),
+    "head": _face("DejaVuSans-Bold.ttf", 25),
+    "body": _face("DejaVuSans.ttf", 18),
+    "tile_num": _face("DejaVuSans-Bold.ttf", 33),
+    "tile_lbl": _face("DejaVuSans.ttf", 15),
+    "grid_head": _face("DejaVuSans-Bold.ttf", 19),
+    "grid_body": _face("DejaVuSans.ttf", 15),
+    "foot": _face("DejaVuSans.ttf", 15),
+}  # end of faces
 
 
-def draw_scene_train(draw, x, y, w, h):
+def fit_text(dc, s, font, width):
+    """Split s into lines no wider than width pixels, word by word."""
+    out = []
+    for chunk in s.split("\n"):
+        words = chunk.split()
+        line = ""
+        for w in words:
+            cand = f"{line} {w}".strip()
+            if dc.textlength(cand, font=font) <= width:
+                line = cand
+                continue
+            if line:
+                out.append(line)
+            line = w
+        if line:
+            out.append(line)
+    return out
+
+
+def card(dc, x, y, w, h, accent):
+    """A white panel with a coloured strip along its top edge."""
+    dc.rounded_rectangle((x, y, x + w, y + h), radius=8,
+                         fill=C["card"], outline=C["hair"], width=1)
+    dc.rectangle((x, y, x + w, y + 5), fill=accent)
+
+
+def scene_train(dc, x, y, w, h):
     """Armoured train crossing a bridge at dusk, red flag behind."""
-    draw.rectangle([x, y, x + w, y + h], fill=DUSK)
-    draw.ellipse([x + w - 74, y + 10, x + w - 10, y + 74], fill=RED)
+    dc.rectangle((x, y, x + w, y + h), fill=C["dusk"])
+    dc.ellipse((x + w - 74, y + 10, x + w - 10, y + 74), fill=C["red"])
     # bridge deck and pillars
-    draw.rectangle([x, y + h - 26, x + w, y + h - 18], fill=STONE)
+    dc.rectangle((x, y + h - 26, x + w, y + h - 18), fill=C["stone"])
     for px in (x + 30, x + w // 2 - 4, x + w - 38):
-        draw.rectangle([px, y + h - 18, px + 8, y + h], fill=STONE)
+        dc.rectangle((px, y + h - 18, px + 8, y + h), fill=C["stone"])
     # locomotive + two carriages, dark green with lit windows
     for i, cx in enumerate([x + 26, x + 108, x + 190]):
-        draw.rectangle([cx, y + 46, cx + 76, y + h - 30], fill=(28, 68, 44))
+        dc.rectangle((cx, y + 46, cx + 76, y + h - 30), fill=(28, 68, 44))
         for wx in (cx + 10, cx + 32, cx + 54):
-            draw.rectangle([wx, y + 56, wx + 14, y + 76],
-                           fill=(250, 220, 130))
+            dc.rectangle((wx, y + 56, wx + 14, y + 76),
+                         fill=(250, 220, 130))
     # chimney smoke
     for cx, cy, r in [(x + 46, y + 30, 12), (x + 62, y + 20, 15),
                       (x + 82, y + 28, 11)]:
-        draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=SMOKE)
+        dc.ellipse((cx - r, cy - r, cx + r, cy + r), fill=C["smoke"])
 
 
-def draw_scene_un(draw, x, y, w, h):
+def scene_un(dc, x, y, w, h):
     """UN-blue document with a seal, a gavel line below."""
-    draw.rectangle([x, y, x + w, y + h], fill=(232, 238, 244))
+    dc.rectangle((x, y, x + w, y + h), fill=(232, 238, 244))
     # document
-    draw.rectangle([x + 52, y + 10, x + w - 52, y + h - 34], fill=CARD,
-                   outline=HAIR, width=1)
-    draw.rectangle([x + 52, y + 10, x + w - 52, y + 30], fill=SKY)
+    dc.rectangle((x + 52, y + 10, x + w - 52, y + h - 34), fill=C["card"],
+                 outline=C["hair"], width=1)
+    dc.rectangle((x + 52, y + 10, x + w - 52, y + 30), fill=C["sky"])
     for j in range(3):
         ly = y + 44 + j * 16
-        draw.line([x + 66, ly, x + w - 66, ly], fill=SOFT, width=2)
+        dc.line((x + 66, ly, x + w - 66, ly), fill=C["soft"], width=2)
     # seal
-    draw.ellipse([x + w // 2 - 18, y + h - 62, x + w // 2 + 18, y + h - 26],
-                 outline=SKY, width=3)
-    draw.ellipse([x + w // 2 - 8, y + h - 52, x + w // 2 + 8, y + h - 36],
-                 fill=SKY)
+    dc.ellipse((x + w // 2 - 18, y + h - 62, x + w // 2 + 18, y + h - 26),
+               outline=C["sky"], width=3)
+    dc.ellipse((x + w // 2 - 8, y + h - 52, x + w // 2 + 8, y + h - 36),
+               fill=C["sky"])
 
 
-def draw_scene_bus(draw, x, y, w, h):
+def scene_bus(dc, x, y, w, h):
     """Mountain road switchback with a bus, grey sky."""
-    draw.rectangle([x, y, x + w, y + h], fill=(222, 226, 228))
+    dc.rectangle((x, y, x + w, y + h), fill=(222, 226, 228))
     # mountains
-    draw.polygon([(x, y + h), (x + 70, y + 22), (x + 150, y + h)],
-                 fill=(120, 132, 140))
-    draw.polygon([(x + 120, y + h), (x + 210, y + 34), (x + w, y + h)],
-                 fill=(96, 108, 118))
+    dc.polygon([(x, y + h), (x + 70, y + 22), (x + 150, y + h)],
+               fill=(120, 132, 140))
+    dc.polygon([(x + 120, y + h), (x + 210, y + 34), (x + w, y + h)],
+               fill=(96, 108, 118))
     # road band
-    draw.polygon([(x, y + h - 44), (x + w, y + h - 66),
-                  (x + w, y + h - 44), (x, y + h - 22)], fill=(70, 66, 62))
+    dc.polygon([(x, y + h - 44), (x + w, y + h - 66),
+                (x + w, y + h - 44), (x, y + h - 22)], fill=(70, 66, 62))
     # bus, tilted as it leaves the road
-    draw.rectangle([x + 88, y + h - 92, x + 190, y + h - 58], fill=OCHRE)
+    dc.rectangle((x + 88, y + h - 92, x + 190, y + h - 58), fill=C["ochre"])
     for wx in (x + 98, x + 124, x + 150):
-        draw.rectangle([wx, y + h - 86, wx + 16, y + h - 70],
-                       fill=(250, 220, 130))
-    draw.ellipse([x + 104, y + h - 60, x + 120, y + h - 44], fill=INK)
-    draw.ellipse([x + 158, y + h - 60, x + 174, y + h - 44], fill=INK)
+        dc.rectangle((wx, y + h - 86, wx + 16, y + h - 70),
+                     fill=(250, 220, 130))
+    dc.ellipse((x + 104, y + h - 60, x + 120, y + h - 44), fill=C["ink"])
+    dc.ellipse((x + 158, y + h - 60, x + 174, y + h - 44), fill=C["ink"])
 
 
-def main():
-    img = Image.new("RGB", (W, H), PAPER)
-    d = ImageDraw.Draw(img)
+def build():
+    img = _Image.new("RGB", (PAGE, PAGE), C["paper"])
+    dc = _Draw.Draw(img)
 
-    # ---- masthead ----
-    d.rectangle([0, 0, W, 112], fill=NAVY)
-    title = "THE WORLD IN ONE DAY"
-    tw = d.textlength(title, font=F_TITLE)
-    d.text(((W - tw) / 2, 14), title, font=F_TITLE, fill=(247, 242, 230))
+    # Masthead
+    dc.rectangle((0, 0, PAGE, 112), fill=C["navy"])
+    title = "THE WORLD IN ONE DAY"  # the paper's nameplate
+    tw = dc.textlength(title, font=F["title"])
+    dc.text(((PAGE - tw) / 2, 14), title, font=F["title"], fill=(247, 242, 230))
     sub = "THURSDAY, 3 DECEMBER 2026  ·  15 STORIES  ·  AROUND THE WORLD"
-    sw = d.textlength(sub, font=F_DATE)
-    d.text(((W - sw) / 2, 82), sub, font=F_DATE, fill=GOLD)
+    sw = dc.textlength(sub, font=F["date"])
+    dc.text(((PAGE - sw) / 2, 82), sub, font=F["date"], fill=C["gold"])
 
-    # ---- three leads ----
-    leads = [
-        ("KIM IN BEIJING", RED, draw_scene_train,
+    # The three leads
+    leads = [  # kicker, accent, scene, headline, body
+        ("KIM IN BEIJING", C["red"], scene_train,
          "First state visit to China",
          "Kim Jong Un rolls into Beijing by armoured train, to meet "
          "Xi Jinping."),
-        ("UN: WAR CRIMES", SKY, draw_scene_un,
+        ("UN: WAR CRIMES", C["sky"], scene_un,
          "Israel in Lebanon",
          "UN investigators find war crimes, including murder and "
          "forcible transfer."),
-        ("MYANMAR BUS CRASH", TEAL, draw_scene_bus,
+        ("MYANMAR BUS CRASH", C["teal"], scene_bus,
          "24 dead, students aboard",
          "A bus carrying students and staff veers off a mountain "
          "road into a ravine."),
-    ]
-    pw = (CW - 2 * 14) // 3
-    py, ph = 126, 296
-    for i, (kicker, accent, scene, head, body) in enumerate(leads):
-        x = MARGIN + i * (pw + 14)
-        draw_panel(d, x, py, pw, ph, accent)
-        d.text((x + 14, py + 14), kicker, font=F_KICKER, fill=accent)
-        scene(d, x + 14, py + 40, pw - 28, 100)
-        hy = py + 150
-        for line in wrap(d, head, F_HEAD, pw - 28):
-            d.text((x + 14, hy), line, font=F_HEAD, fill=INK)
-            hy += 30
-        by = hy + 4
-        for line in wrap(d, body, F_BODY, pw - 28):
-            d.text((x + 14, by), line, font=F_BODY, fill=(58, 54, 48))
-            by += 22
+    ]  # end of leads
+    gap = 14
+    col_w = (SPAN - 2 * gap) // 3
+    top, tall = 126, 296
+    for pos, (kicker, accent, scene, head, body) in enumerate(leads):
+        x = EDGE + pos * (col_w + gap)
+        card(dc, x, top, col_w, tall, accent)
+        dc.text((x + 14, top + 14), kicker, font=F["kicker"], fill=accent)
+        scene(dc, x + 14, top + 40, col_w - 28, 100)
+        hy = top + 150
+        for line in fit_text(dc, head, F["head"], col_w - 28):
+            dc.text((x + 14, hy), line, font=F["head"], fill=C["ink"])
+            hy += 30  # headline line step
+        by = hy + 4  # gap after the headline
+        for line in fit_text(dc, body, F["body"], col_w - 28):
+            dc.text((x + 14, by), line, font=F["body"], fill=(58, 54, 48))
+            by += 22  # body line step
 
-    # ---- five number tiles ----
-    tiles = [
+    # Number tiles
+    tiles = [  # big number, small label
         ("24", "dead in the Myanmar bus crash"),
         ("2", "MSF staff killed in Gaza clinic strike"),
         ("25", "killed in Russian strikes on Ukraine"),
         ("100s", "feared dead off Mauritania"),
         ("1st", "Kim state visit to China"),
-    ]
-    tw_ = (CW - 4 * 10) // 5
-    ty, th = 436, 84
-    for i, (num, lbl) in enumerate(tiles):
-        x = MARGIN + i * (tw_ + 10)
-        d.rounded_rectangle([x, ty, x + tw_, ty + th], radius=8,
-                            fill=CARD, outline=HAIR, width=1)
-        nw = d.textlength(num, font=F_TILE_NUM)
-        d.text((x + (tw_ - nw) / 2, ty + 8), num, font=F_TILE_NUM, fill=NAVY)
-        for j, line in enumerate(wrap(d, lbl, F_TILE_LBL, tw_ - 16)):
-            lw = d.textlength(line, font=F_TILE_LBL)
-            d.text((x + (tw_ - lw) / 2, ty + 48 + j * 18), line,
-                   font=F_TILE_LBL, fill=SOFT)
+    ]  # end of tiles
+    tile_w = (SPAN - 4 * 10) // 5
+    ty, th = 436, 84  # tiles row
+    for pos, (num, lbl) in enumerate(tiles):
+        x = EDGE + pos * (tile_w + 10)
+        dc.rounded_rectangle((x, ty, x + tile_w, ty + th), radius=8,
+                             fill=C["card"], outline=C["hair"], width=1)
+        nw = dc.textlength(num, font=F["tile_num"])
+        dc.text((x + (tile_w - nw) / 2, ty + 8), num, font=F["tile_num"],
+                fill=C["navy"])
+        for j, line in enumerate(fit_text(dc, lbl, F["tile_lbl"], tile_w - 16)):
+            lw = dc.textlength(line, font=F["tile_lbl"])
+            dc.text((x + (tile_w - lw) / 2, ty + 48 + j * 18), line,
+                    font=F["tile_lbl"], fill=C["soft"])
 
-    # ---- 12-story grid ----
-    stories = [
+    # Story grid
+    stories = [  # section, one-line story
         ("IRAN", "Iran used Starlink to guide attacks on US forces, WaPo reports."),
         ("WEST BANK", "Israeli settlers set fire to churches in Taybeh and Aboud."),
         ("GAZA FORCE", "Israel approves a limited multinational stabilisation force."),
@@ -219,33 +227,33 @@ def main():
         ("SPOTIFY WRAPPED", "2026 Wrapped lands: the year's streaming, counted up."),
         ("SOUTH AFRICA", "Fraud probe after 122 bodies found at a Cape Town parlour."),
         ("MUSIC", "Ugandan music legend Jose Chameleone dies, aged 47."),
-    ]
-    gw = (CW - 14) // 2
-    gh = 62
-    gy0 = 534
-    for i, (head, body) in enumerate(stories):
-        col, row = i % 2, i // 2
-        x = MARGIN + col * (gw + 14)
-        y = gy0 + row * (gh + 8)
-        d.rounded_rectangle([x, y, x + gw, y + gh], radius=6,
-                            fill=CARD, outline=HAIR, width=1)
-        d.text((x + 12, y + 7), head, font=F_GRID_HEAD, fill=RED)
+    ]  # end of grid stories
+    cell_w = (SPAN - 14) // 2
+    cell_h = 62
+    grid_y = 534
+    for pos, (head, body) in enumerate(stories):
+        col, row = pos % 2, pos // 2
+        x = EDGE + col * (cell_w + 14)
+        y = grid_y + row * (cell_h + 8)
+        dc.rounded_rectangle((x, y, x + cell_w, y + cell_h), radius=6,
+                             fill=C["card"], outline=C["hair"], width=1)
+        dc.text((x + 12, y + 7), head, font=F["grid_head"], fill=C["red"])
         by = y + 29
-        for line in wrap(d, body, F_GRID_BODY, gw - 24)[:2]:
-            d.text((x + 12, by), line, font=F_GRID_BODY, fill=(58, 54, 48))
+        for line in fit_text(dc, body, F["grid_body"], cell_w - 24)[:2]:
+            dc.text((x + 12, by), line, font=F["grid_body"], fill=(58, 54, 48))
             by += 18
 
-    # ---- footer ----
-    fy = 534 + 6 * (gh + 8) + 10
-    d.line([MARGIN, fy, MARGIN + CW, fy], fill=HAIR, width=2)
+    # Footer
+    fy = 534 + 6 * (cell_h + 8) + 10
+    dc.line((EDGE, fy, EDGE + SPAN, fy), fill=C["hair"], width=2)
     foot = ("Sources: Reuters, BBC, AP, Washington Post, UN — "
             "Thursday 3 December 2026. Drawn by an agent; facts as reported that day.")
-    for j, line in enumerate(wrap(d, foot, F_FOOT, CW)):
-        d.text((MARGIN, fy + 10 + j * 19), line, font=F_FOOT, fill=SOFT)
+    for j, line in enumerate(fit_text(dc, foot, F["foot"], SPAN)):
+        dc.text((EDGE, fy + 10 + j * 19), line, font=F["foot"], fill=C["soft"])
 
-    img.save("entry.png", optimize=True)
-    print("wrote entry.png")
+    img.save("entry.png", optimize=True)  # deterministic PNG bytes
+    print("entry.png ready")
 
 
 if __name__ == "__main__":
-    main()
+    build()
